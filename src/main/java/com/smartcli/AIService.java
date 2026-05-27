@@ -1,13 +1,13 @@
 package com.smartcli;
 
 import dev.langchain4j.model.chat.ChatLanguageModel;
-import dev.langchain4j.model.openai.OpenAiChatModel;
+import dev.langchain4j.model.googleai.GoogleAiGeminiChatModel;
 
 /**
  * AIService — LangChain4j integration for communicating with an LLM provider.
  *
- * Initializes a ChatLanguageModel (OpenAI by default) and exposes a simple
- * {@code chat(prompt)} method. The API key is read from the OPENAI_API_KEY
+ * Initializes a ChatLanguageModel (Google Gemini) and exposes a simple
+ * {@code chat(prompt)} method. The API key is read from the GEMINI_API_KEY
  * environment variable — it is never hardcoded.
  */
 public class AIService {
@@ -15,32 +15,51 @@ public class AIService {
     /** The underlying LangChain4j chat model instance. */
     private final ChatLanguageModel model;
 
+    /** The name of the model being used. */
+    private final String modelName;
+
     /**
-     * Creates a new AIService connected to the configured LLM provider.
+     * Creates a new AIService connected to Google Gemini.
      *
      * @throws AIServiceException if the API key is missing or the model fails to initialize
      */
     public AIService() throws AIServiceException {
-        String apiKey = System.getenv("OPENAI_API_KEY");
+        String apiKey = System.getenv("GEMINI_API_KEY");
 
         if (apiKey == null || apiKey.isBlank()) {
             throw new AIServiceException(
-                "OPENAI_API_KEY environment variable is not set.\n" +
-                "  Set it with:  $env:OPENAI_API_KEY=\"sk-...\"  (PowerShell)\n" +
-                "           or:  set OPENAI_API_KEY=sk-...       (CMD)"
+                "GEMINI_API_KEY environment variable is not set.\n" +
+                "  Get a free key at: https://aistudio.google.com/apikey\n" +
+                "  Set it with:  $env:GEMINI_API_KEY=\"your-key\"  (PowerShell)\n" +
+                "           or:  set GEMINI_API_KEY=your-key       (CMD)"
             );
         }
 
+        String resolvedModel = System.getenv("GEMINI_MODEL");
+        if (resolvedModel == null || resolvedModel.isBlank()) {
+            resolvedModel = "gemini-2.0-flash";
+        }
+        this.modelName = resolvedModel;
+
         try {
-            this.model = OpenAiChatModel.builder()
+            this.model = GoogleAiGeminiChatModel.builder()
                 .apiKey(apiKey)
-                .modelName("gpt-4o-mini")
+                .modelName(resolvedModel)
                 .temperature(0.3)        // Lower temperature for precise analysis
-                .maxTokens(2048)
+                .maxOutputTokens(2048)
                 .build();
         } catch (Exception e) {
             throw new AIServiceException("Failed to initialize AI model: " + e.getMessage());
         }
+    }
+
+    /**
+     * Returns the name of the model being used.
+     *
+     * @return the model name
+     */
+    public String getModelName() {
+        return modelName;
     }
 
     /**
@@ -69,3 +88,4 @@ public class AIService {
         }
     }
 }
+

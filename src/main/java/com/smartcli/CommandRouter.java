@@ -1,6 +1,7 @@
 package com.smartcli;
 
 import java.nio.file.Path;
+import java.util.List;
 
 /**
  * CommandRouter — Parses raw CLI input and dispatches to the correct handler.
@@ -46,6 +47,7 @@ public class CommandRouter {
             case "bugs"       -> handleFileCommand(argument, "bugs");
             case "optimize"   -> handleFileCommand(argument, "optimize");
             case "ask"        -> handleAsk(argument);
+            case "history"    -> handleHistory();
             default           -> handleUnknown(command);
         };
     }
@@ -106,6 +108,14 @@ public class CommandRouter {
 
         // 4. Display the response
         OutputFormatter.aiResponse(response);
+
+        // 5. Persist to database
+        try {
+            DatabaseManager.getInstance().saveAnalysis(fileName, filePath, mode, response);
+        } catch (Exception e) {
+            OutputFormatter.warn("Could not save analysis to history: " + e.getMessage());
+        }
+
         return CommandResult.handled();
     }
 
@@ -135,6 +145,24 @@ public class CommandRouter {
         }
 
         OutputFormatter.aiResponse(response);
+        return CommandResult.handled();
+    }
+
+    /**
+     * Handles the 'history' command — fetches all past analyses from the database
+     * and displays them in a formatted table.
+     */
+    private CommandResult handleHistory() {
+        try {
+            List<DatabaseManager.HistoryEntry> entries = DatabaseManager.getInstance().getHistory();
+            if (entries.isEmpty()) {
+                OutputFormatter.info("No analysis history found. Run an analysis command first.");
+            } else {
+                OutputFormatter.printHistory(entries);
+            }
+        } catch (Exception e) {
+            OutputFormatter.error("Could not retrieve history: " + e.getMessage());
+        }
         return CommandResult.handled();
     }
 

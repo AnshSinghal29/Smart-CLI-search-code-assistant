@@ -18,7 +18,7 @@ public class Main {
         AIService aiService;
         try {
             aiService = new AIService();
-            OutputFormatter.success("AI service connected (model: gpt-4o-mini)");
+            OutputFormatter.success("AI service connected (model: " + aiService.getModelName() + ")");
         } catch (AIService.AIServiceException e) {
             OutputFormatter.error(e.getMessage());
             OutputFormatter.warn("You can still use 'help' and 'exit', but analysis commands will not work.");

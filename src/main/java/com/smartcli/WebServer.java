@@ -57,8 +57,11 @@ public class WebServer {
         // Setup endpoints
         server.createContext("/", new StaticHandler());
         server.createContext("/api/files", new FilesHandler());
+        server.createContext("/api/file/read", new FileReadHandler());
+        server.createContext("/api/git/clone", new GitCloneHandler());
         server.createContext("/api/analyze", new AnalyzeHandler());
         server.createContext("/api/ask", new AskHandler());
+        server.createContext("/api/history", new HistoryHandler());
 
         server.setExecutor(Executors.newFixedThreadPool(10));
         server.start();
@@ -217,6 +220,12 @@ public class WebServer {
     private class AnalyzeHandler implements HttpHandler {
         @Override
         public void handle(HttpExchange exchange) throws IOException {
+            // Handle CORS pre-flight
+            if ("OPTIONS".equalsIgnoreCase(exchange.getRequestMethod())) {
+                sendResponse(exchange, 204, "application/json", new byte[0]);
+                return;
+            }
+
             if (!"POST".equalsIgnoreCase(exchange.getRequestMethod())) {
                 sendMethodNotAllowed(exchange);
                 return;
@@ -264,6 +273,14 @@ public class WebServer {
                 // Ask the AI
                 String responseText = aiService.chat(prompt);
 
+                // Persist analysis to database
+                String resolvedPath = req.has("filePath") ? req.get("filePath").getAsString() : fileName;
+                try {
+                    DatabaseManager.getInstance().saveAnalysis(fileName, resolvedPath, mode, responseText);
+                } catch (Exception dbEx) {
+                    System.err.println("[WebServer] Could not save analysis to DB: " + dbEx.getMessage());
+                }
+
                 JsonObject response = new JsonObject();
                 response.addProperty("status", "success");
                 response.addProperty("mode", mode);
@@ -285,6 +302,12 @@ public class WebServer {
     private class AskHandler implements HttpHandler {
         @Override
         public void handle(HttpExchange exchange) throws IOException {
+            // Handle CORS pre-flight
+            if ("OPTIONS".equalsIgnoreCase(exchange.getRequestMethod())) {
+                sendResponse(exchange, 204, "application/json", new byte[0]);
+                return;
+            }
+
             if (!"POST".equalsIgnoreCase(exchange.getRequestMethod())) {
                 sendMethodNotAllowed(exchange);
                 return;
@@ -333,6 +356,56 @@ public class WebServer {
         }
     }
 
+    // ── History Handler ───────────────────────────────────────────────
+
+    /**
+     * Returns all analysis history entries as a JSON array, newest first.
+     * GET /api/history
+     */
+    private class HistoryHandler implements HttpHandler {
+        @Override
+        public void handle(HttpExchange exchange) throws IOException {
+            // Handle CORS pre-flight
+            if ("OPTIONS".equalsIgnoreCase(exchange.getRequestMethod())) {
+                sendResponse(exchange, 204, "application/json", new byte[0]);
+                return;
+            }
+
+            if (!"GET".equalsIgnoreCase(exchange.getRequestMethod())) {
+                sendMethodNotAllowed(exchange);
+                return;
+            }
+
+            try {
+                java.util.List<DatabaseManager.HistoryEntry> entries =
+                        DatabaseManager.getInstance().getHistory();
+
+                JsonArray historyArray = new JsonArray();
+                for (DatabaseManager.HistoryEntry entry : entries) {
+                    JsonObject obj = new JsonObject();
+                    obj.addProperty("id", entry.id());
+                    obj.addProperty("fileName", entry.fileName());
+                    obj.addProperty("filePath", entry.filePath());
+                    obj.addProperty("complexityRating", entry.complexityRating());
+                    obj.addProperty("aiAnalysis", entry.aiAnalysis());
+                    obj.addProperty("timestamp", entry.timestamp().toString());
+                    historyArray.add(obj);
+                }
+
+                JsonObject response = new JsonObject();
+                response.addProperty("status", "success");
+                response.addProperty("count", entries.size());
+                response.add("history", historyArray);
+
+                byte[] responseBytes = gson.toJson(response).getBytes(StandardCharsets.UTF_8);
+                sendResponse(exchange, 200, "application/json", responseBytes);
+
+            } catch (Exception e) {
+                sendError(exchange, 500, "Failed to retrieve history: " + e.getMessage());
+            }
+        }
+    }
+
     // ── Helper Response Utilities ─────────────────────────────────────
 
     private void sendResponse(HttpExchange exchange, int statusCode, String contentType, byte[] data) throws IOException {
@@ -363,5 +436,166 @@ public class WebServer {
 
     private void sendMethodNotAllowed(HttpExchange exchange) throws IOException {
         sendError(exchange, 405, "Method Not Allowed");
+    }
+
+    /**
+     * Handles local file reading requests.
+     * GET /api/file/read?filePath=relative/path/to/file
+     */
+    private class FileReadHandler implements HttpHandler {
+        @Override
+        public void handle(HttpExchange exchange) throws IOException {
+            // Handle CORS pre-flight
+            if ("OPTIONS".equalsIgnoreCase(exchange.getRequestMethod())) {
+                sendResponse(exchange, 204, "application/json", new byte[0]);
+                return;
+            }
+
+            if (!"GET".equalsIgnoreCase(exchange.getRequestMethod())) {
+                sendMethodNotAllowed(exchange);
+                return;
+            }
+
+            // Parse query parameters
+            String query = exchange.getRequestURI().getQuery();
+            String filePath = null;
+            if (query != null) {
+                for (String param : query.split("&")) {
+                    String[] pair = param.split("=", 2);
+                    if (pair.length == 2 && "filePath".equals(pair[0])) {
+                        filePath = java.net.URLDecoder.decode(pair[1], StandardCharsets.UTF_8);
+                    }
+                }
+            }
+
+            if (filePath == null || filePath.isBlank()) {
+                sendError(exchange, 400, "Missing required query parameter 'filePath'.");
+                return;
+            }
+
+            try {
+                // Use FileLoader to check path, check size, read contents
+                String content = FileLoader.load(filePath);
+                
+                JsonObject response = new JsonObject();
+                response.addProperty("status", "success");
+                response.addProperty("filePath", filePath);
+                response.addProperty("content", content);
+
+                byte[] responseBytes = gson.toJson(response).getBytes(StandardCharsets.UTF_8);
+                sendResponse(exchange, 200, "application/json", responseBytes);
+            } catch (FileLoader.FileLoadException e) {
+                sendError(exchange, 400, "File Load Error: " + e.getMessage());
+            } catch (Exception e) {
+                sendError(exchange, 500, "Failed to read file: " + e.getMessage());
+            }
+        }
+    }
+
+    /**
+     * Handles Git clone requests.
+     * POST /api/git/clone
+     * Body: { "repoUrl": "https://github.com/user/repo" }
+     */
+    private class GitCloneHandler implements HttpHandler {
+        @Override
+        public void handle(HttpExchange exchange) throws IOException {
+            // Handle CORS pre-flight
+            if ("OPTIONS".equalsIgnoreCase(exchange.getRequestMethod())) {
+                sendResponse(exchange, 204, "application/json", new byte[0]);
+                return;
+            }
+
+            if (!"POST".equalsIgnoreCase(exchange.getRequestMethod())) {
+                sendMethodNotAllowed(exchange);
+                return;
+            }
+
+            try {
+                String body = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+                JsonObject req = JsonParser.parseString(body).getAsJsonObject();
+
+                if (!req.has("repoUrl")) {
+                    sendError(exchange, 400, "Missing required parameter 'repoUrl'.");
+                    return;
+                }
+
+                String repoUrl = req.get("repoUrl").getAsString().trim();
+                if (repoUrl.isEmpty()) {
+                    sendError(exchange, 400, "Repository URL cannot be empty.");
+                    return;
+                }
+
+                // Extract repository name
+                String repoName = extractRepoName(repoUrl);
+                if (repoName == null || repoName.isBlank()) {
+                    sendError(exchange, 400, "Could not extract repository name from URL.");
+                    return;
+                }
+
+                // Target directory in workspace root: workspace_repos/repoName
+                Path targetDir = Paths.get("workspace_repos", repoName).toAbsolutePath().normalize();
+
+                // If folder already exists, delete it for a clean clone
+                if (Files.exists(targetDir)) {
+                    deleteDirectory(targetDir.toFile());
+                }
+
+                Files.createDirectories(targetDir.getParent());
+
+                // Execute git clone command
+                ProcessBuilder pb = new ProcessBuilder("git", "clone", repoUrl, targetDir.toString());
+                pb.redirectErrorStream(true);
+                Process process = pb.start();
+
+                // Read process output
+                String output;
+                try (InputStream is = process.getInputStream()) {
+                    output = new String(is.readAllBytes(), StandardCharsets.UTF_8);
+                }
+
+                int exitCode = process.waitFor();
+                if (exitCode != 0) {
+                    sendError(exchange, 500, "Git clone failed with exit code " + exitCode + ": " + output);
+                    return;
+                }
+
+                JsonObject response = new JsonObject();
+                response.addProperty("status", "success");
+                response.addProperty("repoName", repoName);
+                response.addProperty("message", "Cloned successfully to " + targetDir.getFileName());
+
+                byte[] responseBytes = gson.toJson(response).getBytes(StandardCharsets.UTF_8);
+                sendResponse(exchange, 200, "application/json", responseBytes);
+
+            } catch (Exception e) {
+                sendError(exchange, 500, "Git clone failed: " + e.getMessage());
+            }
+        }
+
+        private String extractRepoName(String url) {
+            // Remove trailing slashes and .git
+            if (url.endsWith("/")) {
+                url = url.substring(0, url.length() - 1);
+            }
+            if (url.endsWith(".git")) {
+                url = url.substring(0, url.length() - 4);
+            }
+            int lastSlash = url.lastIndexOf('/');
+            if (lastSlash >= 0) {
+                return url.substring(lastSlash + 1);
+            }
+            return "cloned_repo";
+        }
+
+        private void deleteDirectory(java.io.File file) {
+            java.io.File[] contents = file.listFiles();
+            if (contents != null) {
+                for (java.io.File f : contents) {
+                    deleteDirectory(f);
+                }
+            }
+            file.delete();
+        }
     }
 }

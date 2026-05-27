@@ -985,6 +985,28 @@
                 <span>Open Clean Scratchpad</span>
             </div>
 
+            <!-- Import Local File and Clone Git Controls -->
+            <input type="file" id="local-file-importer" style="display:none" onchange="handleLocalFileImport(event)">
+            
+            <div class="editor-action-btn" onclick="triggerLocalFileImport()">
+                <i class="fa-solid fa-file-import"></i>
+                <span>Import Local File</span>
+            </div>
+
+            <div class="editor-action-btn" onclick="toggleGitCloneForm()">
+                <i class="fa-brands fa-git-alt"></i>
+                <span>Clone Git Repo</span>
+            </div>
+
+            <div id="git-clone-form-container" style="display:none; padding: 0 12px 12px; margin-bottom: 12px; border-bottom: 1px solid var(--border-muted);">
+                <div style="display:flex; gap:8px;">
+                    <input type="text" id="git-repo-url" class="search-input" style="padding: 8px 10px; font-size: 0.85rem;" placeholder="https://github.com/.../.git">
+                    <button class="chat-send-btn" onclick="cloneGitRepo()" style="width:34px; height:34px; flex-shrink:0; border-radius: 8px;">
+                        <i class="fa-solid fa-download" style="font-size: 0.9rem;"></i>
+                    </button>
+                </div>
+            </div>
+
             <div class="sidebar-menu">
                 <div class="menu-label">Workspace Files</div>
                 <ul class="file-list" id="files-container">
@@ -1338,33 +1360,28 @@
             
             showLoader("Loading file", `Reading contents of ${filePath}...`);
             
-            fetch(`${host}/` + filePath) // Serves local files from the server's root since the StaticHandler handles it?
-                // Wait, in StaticHandler:
-                // "String path = exchange.getRequestURI().getPath();"
-                // Let's check: if path is NOT "/", it could try to load it from resources or fall back to local disk.
-                // Let's modify StaticHandler in WebServer.java to serve workspace files if the path matches a file!
-                // That is extremely elegant. Let's make sure it does that.
+            fetch(`${host}/api/file/read?filePath=` + encodeURIComponent(filePath))
                 .then(res => {
-                    if (res.ok) return res.text();
-                    throw new Error("Could not load file directly");
+                    if (!res.ok) return res.json().then(e => { throw new Error(e.message || "Failed to load file"); });
+                    return res.json();
                 })
-                .then(text => {
+                .then(data => {
                     hideLoader();
                     activeFile = filePath;
-                    originalFileContent = text;
+                    originalFileContent = data.content;
                     
                     document.getElementById("display-filename").innerHTML = `<i class="fa-solid fa-file-code"></i> <span>${filePath.split('/').pop()}</span>`;
-                    document.getElementById("file-size-pill").innerText = `${text.length} chars`;
+                    document.getElementById("file-size-pill").innerText = `${data.content.length} chars`;
                     
                     const textarea = document.getElementById("code-textarea");
-                    textarea.value = text;
+                    textarea.value = data.content;
                     updateLineNumbers();
                     showToast(`Loaded ${filePath.split('/').pop()} successfully!`);
                 })
                 .catch(err => {
-                    console.warn("Direct load failed, trying API load...", err);
-                    // Fallback: We can also add a `/api/file/read` or similar.
+                    console.error("Failed to load file:", err);
                     hideLoader();
+                    showToast(err.message || "Could not read file contents", true);
                 });
         }
 
@@ -1380,6 +1397,82 @@
             textarea.value = '';
             updateLineNumbers();
             showToast("Scratchpad ready. Paste or write your custom code!");
+        }
+
+        // Local File Import Handlers
+        function triggerLocalFileImport() {
+            document.getElementById("local-file-importer").click();
+        }
+
+        function handleLocalFileImport(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+
+            showLoader("Reading File", `Reading contents of ${file.name} locally...`);
+
+            const reader = new FileReader();
+            reader.onload = function(evt) {
+                hideLoader();
+                activeFile = null; // Local file, not path-bound
+                originalFileContent = evt.target.result;
+
+                document.getElementById("display-filename").innerHTML = `<i class="fa-solid fa-file-import"></i> <span>${file.name}</span>`;
+                document.getElementById("file-size-pill").innerText = `${evt.target.result.length} chars`;
+
+                const textarea = document.getElementById("code-textarea");
+                textarea.value = evt.target.result;
+                updateLineNumbers();
+                showToast(`Loaded local file ${file.name} successfully!`);
+            };
+            reader.onerror = function() {
+                hideLoader();
+                showToast("Failed to read local file contents", true);
+            };
+            reader.readAsText(file);
+        }
+
+        // Git Clone Handlers
+        function toggleGitCloneForm() {
+            const container = document.getElementById("git-clone-form-container");
+            if (container.style.display === "none") {
+                container.style.display = "block";
+            } else {
+                container.style.display = "none";
+            }
+        }
+
+        function cloneGitRepo() {
+            const urlInput = document.getElementById("git-repo-url");
+            const repoUrl = urlInput.value.trim();
+            if (!repoUrl) {
+                showToast("Please enter a Git repository URL", true);
+                return;
+            }
+
+            showLoader("Cloning Git Repository", "Executing git clone in workspace... Please wait.");
+
+            fetch(`${host}/api/git/clone`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ repoUrl: repoUrl })
+            })
+            .then(res => {
+                if (!res.ok) return res.json().then(e => { throw new Error(e.message || "Failed to clone"); });
+                return res.json();
+            })
+            .then(data => {
+                hideLoader();
+                if (data.status === "success") {
+                    showToast(`Cloned repo '${data.repoName}' successfully!`);
+                    urlInput.value = '';
+                    toggleGitCloneForm();
+                    loadWorkspaceFiles(); // Refresh workspace file sidebar!
+                }
+            })
+            .catch(err => {
+                hideLoader();
+                showToast(err.message || "Could not clone repository", true);
+            });
         }
 
         // Line Numbers Synchronizer

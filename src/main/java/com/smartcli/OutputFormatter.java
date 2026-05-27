@@ -1,5 +1,7 @@
 package com.smartcli;
 
+import java.util.List;
+
 /**
  * OutputFormatter — ANSI-colored terminal output utilities.
  *
@@ -10,16 +12,16 @@ package com.smartcli;
 public class OutputFormatter {
 
     // ── ANSI Escape Codes ──────────────────────────────────────────────
-    private static final String RESET   = "\u001B[0m";
-    private static final String BOLD    = "\u001B[1m";
-    private static final String DIM     = "\u001B[2m";
-    private static final String RED     = "\u001B[31m";
-    private static final String GREEN   = "\u001B[32m";
-    private static final String YELLOW  = "\u001B[33m";
-    private static final String BLUE    = "\u001B[34m";
+    private static final String RESET = "\u001B[0m";
+    private static final String BOLD = "\u001B[1m";
+    private static final String DIM = "\u001B[2m";
+    private static final String RED = "\u001B[31m";
+    private static final String GREEN = "\u001B[32m";
+    private static final String YELLOW = "\u001B[33m";
+    private static final String BLUE = "\u001B[34m";
     private static final String MAGENTA = "\u001B[35m";
-    private static final String CYAN    = "\u001B[36m";
-    private static final String WHITE   = "\u001B[37m";
+    private static final String CYAN = "\u001B[36m";
+    private static final String WHITE = "\u001B[37m";
 
     /** Whether the current terminal supports ANSI escape sequences. */
     private static final boolean ANSI_SUPPORTED = detectAnsiSupport();
@@ -84,14 +86,14 @@ public class OutputFormatter {
     /** Print the welcome banner. */
     public static void printBanner() {
         System.out.println();
-        System.out.println(colorize(CYAN + BOLD,    "  ╔══════════════════════════════════════════════════╗"));
-        System.out.println(colorize(CYAN + BOLD,    "  ║                                                  ║"));
+        System.out.println(colorize(CYAN + BOLD, "  ╔══════════════════════════════════════════════════╗"));
+        System.out.println(colorize(CYAN + BOLD, "  ║                                                  ║"));
         System.out.println(colorize(MAGENTA + BOLD, "  ║       ✦  SmartCLI — AI Code Assistant  ✦         ║"));
-        System.out.println(colorize(CYAN + BOLD,    "  ║                                                  ║"));
-        System.out.println(colorize(CYAN + BOLD,    "  ╚══════════════════════════════════════════════════╝"));
-        System.out.println(colorize(DIM,            "        Analyze · Debug · Optimize — from your terminal"));
+        System.out.println(colorize(CYAN + BOLD, "  ║                                                  ║"));
+        System.out.println(colorize(CYAN + BOLD, "  ╚══════════════════════════════════════════════════╝"));
+        System.out.println(colorize(DIM, "        Analyze · Debug · Optimize — from your terminal"));
         System.out.println();
-        System.out.println(colorize(YELLOW,         "  Type 'help' for available commands."));
+        System.out.println(colorize(YELLOW, "  Type 'help' for available commands."));
         System.out.println();
     }
 
@@ -100,13 +102,20 @@ public class OutputFormatter {
         System.out.println();
         System.out.println(colorize(CYAN + BOLD, "  AVAILABLE COMMANDS"));
         divider();
-        System.out.printf("  %s  %-28s %s%n", colorize(GREEN, "analyze"),    colorize(DIM, "<file>"),          "Full AI analysis: bugs, style, structure");
-        System.out.printf("  %s  %-28s %s%n", colorize(GREEN, "complexity"), colorize(DIM, "<file>"),          "Time & space complexity breakdown");
-        System.out.printf("  %s  %-28s %s%n", colorize(GREEN, "bugs"),       colorize(DIM, "<file>"),          "Targeted bug detection & fix suggestions");
-        System.out.printf("  %s  %-28s %s%n", colorize(GREEN, "optimize"),   colorize(DIM, "<file>"),          "Algorithmic & code-level optimizations");
-        System.out.printf("  %s  %-28s %s%n", colorize(GREEN, "ask"),        colorize(DIM, "\"<question>\""),  "Free-form AI Q&A (no file needed)");
-        System.out.printf("  %s  %-28s %s%n", colorize(GREEN, "help"),       "",                               "Show this help menu");
-        System.out.printf("  %s  %-28s %s%n", colorize(GREEN, "exit"),       "",                               "Exit SmartCLI");
+        System.out.printf("  %s  %-28s %s%n", colorize(GREEN, "analyze"), colorize(DIM, "<file>"),
+                "Full AI analysis: bugs, style, structure");
+        System.out.printf("  %s  %-28s %s%n", colorize(GREEN, "complexity"), colorize(DIM, "<file>"),
+                "Time & space complexity breakdown");
+        System.out.printf("  %s  %-28s %s%n", colorize(GREEN, "bugs"), colorize(DIM, "<file>"),
+                "Targeted bug detection & fix suggestions");
+        System.out.printf("  %s  %-28s %s%n", colorize(GREEN, "optimize"), colorize(DIM, "<file>"),
+                "Algorithmic & code-level optimizations");
+        System.out.printf("  %s  %-28s %s%n", colorize(GREEN, "ask"), colorize(DIM, "\"<question>\""),
+                "Free-form AI Q&A (no file needed)");
+        System.out.printf("  %s  %-28s %s%n", colorize(GREEN, "history"), "",
+                "View past analysis results");
+        System.out.printf("  %s  %-28s %s%n", colorize(GREEN, "help"), "", "Show this help menu");
+        System.out.printf("  %s  %-28s %s%n", colorize(GREEN, "exit"), "", "Exit SmartCLI");
         divider();
         System.out.println();
     }
@@ -115,6 +124,41 @@ public class OutputFormatter {
     public static void printGoodbye() {
         System.out.println();
         System.out.println(colorize(MAGENTA + BOLD, "  ✦ Goodbye! Happy coding. ✦"));
+        System.out.println();
+    }
+
+    // ── History Display ────────────────────────────────────────────────
+
+    /**
+     * Print the analysis history as a formatted table.
+     *
+     * @param entries list of HistoryEntry records (newest-first)
+     */
+    public static void printHistory(List<DatabaseManager.HistoryEntry> entries) {
+        header("ANALYSIS HISTORY  (" + entries.size() + " entries)");
+        System.out.println();
+
+        for (DatabaseManager.HistoryEntry entry : entries) {
+            String ts = new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss").format(entry.timestamp());
+
+            System.out.println(colorize(CYAN + BOLD, "  #" + entry.id()) +
+                    colorize(DIM, "  " + ts));
+            System.out.println(colorize(GREEN, "    File:       ") + entry.fileName());
+            System.out.println(colorize(GREEN, "    Path:       ") + entry.filePath());
+            System.out.println(colorize(YELLOW, "    Mode/Rating: ") + entry.complexityRating());
+
+            // Truncate AI analysis for display; show first 80 chars
+            String preview = entry.aiAnalysis();
+            if (preview != null && preview.length() > 80) {
+                preview = preview.substring(0, 80).replace("\n", " ") + "...";
+            } else if (preview != null) {
+                preview = preview.replace("\n", " ");
+            }
+            System.out.println(colorize(WHITE, "    Analysis:   ") + colorize(DIM, preview));
+            System.out.println();
+        }
+
+        divider();
         System.out.println();
     }
 
